@@ -20,13 +20,6 @@ Evaluated on the [NASA CMAPSS benchmark](https://www.nasa.gov/intelligent-system
 
 ---
 
-## Live Demo
-
-- **Application:** [https://iot-anomaly-triage.onrender.com](https://iot-anomaly-triage.onrender.com) *(may take ~30 s to wake from free-tier sleep)*
-- **API docs:** [https://iot-anomaly-triage.onrender.com/docs](https://iot-anomaly-triage.onrender.com/docs)
-
----
-
 ## Problem Statement
 
 Industrial IoT anomaly detectors commonly compute z-scores against global training-set means. A turbofan engine running at high altitude produces temperature and pressure readings that are *normal for that regime* but anomalous relative to sea-level means — triggering false alarms unrelated to engine health.
@@ -106,7 +99,7 @@ op_setting_3 (TRA)      → sensor_3   (fan inlet temperature)
 
 ```bash
 # 1. Clone
-git clone https://github.com/jan-code26/iot-anomaly-triage.git
+git clone https://github.com/jan-code26/iot-anomaly-triage-master.git
 cd iot-anomaly-triage-master
 
 # 2. Virtual environment
