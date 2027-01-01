@@ -289,6 +289,7 @@ def ingest(request: Request, reading: TelemetryReading):
         decision=decision,
         confidence=round(confidence, 6),
         alert_event_id=alert_event_id,
+        stale_sensors=stale_sensors,
         warnings=warnings,
         llm_explanation=llm_explanation,
         created_at=row["created_at"],

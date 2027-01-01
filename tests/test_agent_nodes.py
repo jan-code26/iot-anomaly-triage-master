@@ -15,6 +15,7 @@ os.environ.setdefault("DATABASE_URL", "postgresql://test:test@localhost/test_db"
 
 import pytest  # noqa: E402
 
+from backend.agent import nodes  # noqa: E402
 from backend.agent.nodes import (  # noqa: E402
     causal_reasoner,
     decision_writer,
@@ -22,6 +23,7 @@ from backend.agent.nodes import (  # noqa: E402
     physics_veto,
     regime_classifier,
 )
+from backend.services import regime_classifier as regime_service  # noqa: E402
 
 # ---------------------------------------------------------------------------
 # Shared base state — all tests copy this and override what they need
@@ -43,6 +45,9 @@ BASE_STATE = {
         "sensor_15": 0.1,
     },
     "reading": {
+        "op_setting_1": 0.0,
+        "op_setting_2": 0.0003,
+        "op_setting_3": 100.0,
         "sensor_3": 1590.0,
         "sensor_4": 1410.0,
         "sensor_9": 9070.0,
@@ -103,25 +108,41 @@ def test_ingest_validator_none_reading_counts_as_stale():
 # Node 2: regime_classifier
 # ---------------------------------------------------------------------------
 
-def test_regime_classifier_returns_cluster_0():
-    result = regime_classifier(BASE_STATE)
-    assert result["regime"] == "cluster_0"
+@pytest.mark.parametrize("cluster, centroid", enumerate(regime_service._centroids))
+def test_regime_classifier_picks_the_nearest_centroid(cluster, centroid):
+    """A reading near the centre of a cluster is assigned to that cluster."""
+    op_settings = {f"op_setting_{i}": value + 0.01 for i, value in enumerate(centroid, start=1)}
+    state = {**BASE_STATE, "reading": {**BASE_STATE["reading"], **op_settings}}
+    result = regime_classifier(state)
+    assert result["regime"] == f"cluster_{cluster}"
+    assert result["regime_multi_cluster"] is True
 
 
 # ---------------------------------------------------------------------------
 # Node 3: causal_reasoner
 # ---------------------------------------------------------------------------
 
-def test_causal_reasoner_passes_through_score():
-    state = {**BASE_STATE, "causal_score": 0.42}
-    result = causal_reasoner(state)
-    assert result["causal_score_refined"] == 0.42
+def test_causal_reasoner_recomputes_the_score_from_the_reading():
+    """The score comes from the reading and its regime, not from the earlier causal_score."""
+    state = {**BASE_STATE, "regime": "cluster_3"}
+    scores = {
+        causal_reasoner({**state, "causal_score": earlier})["causal_score_refined"]
+        for earlier in (0.0, 0.42)
+    }
+    assert len(scores) == 1
+    assert scores.pop() < 0.3  # a healthy sea-level reading
 
 
-def test_causal_reasoner_missing_key_defaults_to_zero():
-    """If causal_score not in state, defaults to 0.0."""
-    state = {k: v for k, v in BASE_STATE.items() if k != "causal_score"}
-    result = causal_reasoner(state)
+def test_causal_reasoner_scores_a_drifting_sensor_higher():
+    drifting = {**BASE_STATE["reading"], "sensor_11": 49.0}
+    healthy_score = causal_reasoner({**BASE_STATE, "regime": "cluster_3"})["causal_score_refined"]
+    result = causal_reasoner({**BASE_STATE, "regime": "cluster_3", "reading": drifting})
+    assert result["causal_score_refined"] > healthy_score
+    assert max(result["causal_details"], key=result["causal_details"].get) == "sensor_11"
+
+
+def test_causal_reasoner_without_sensor_values_scores_zero():
+    result = causal_reasoner({**BASE_STATE, "reading": {}})
     assert result["causal_score_refined"] == 0.0
 
 
@@ -145,12 +166,18 @@ def test_physics_veto_no_buffer():
 # Node 7: decision_writer
 # ---------------------------------------------------------------------------
 
-def test_decision_writer_score_math():
-    """final_score = round(0.5 * z_score + 0.5 * causal_score_refined, 6)."""
+@pytest.mark.parametrize("alpha, expected", [(0.7, 0.54), (1.0, 0.6)])
+def test_decision_writer_score_math(monkeypatch, alpha, expected):
+    """final_score = alpha * causal_score_refined + (1 - alpha) * z_score."""
+    monkeypatch.setattr(nodes, "_load_blend_alpha", lambda is_multi_cluster: alpha)
     state = {**BASE_STATE, "z_score": 0.4, "causal_score_refined": 0.6, "cache_penalty": 1.0}
-    result = decision_writer(state)
-    expected = round(0.5 * 0.4 + 0.5 * 0.6, 6)
-    assert result["final_score"] == expected  # 0.5
+    assert decision_writer(state)["final_score"] == pytest.approx(expected)
+
+
+def test_blend_alpha_depends_on_the_number_of_regimes():
+    """Configured weights: 0.6 for one operating condition, pure causal (1.0) for several."""
+    assert nodes._load_blend_alpha(is_multi_cluster=False) == 0.6
+    assert nodes._load_blend_alpha(is_multi_cluster=True) == 1.0
 
 
 def test_decision_writer_cache_penalty():
@@ -163,7 +190,7 @@ def test_decision_writer_cache_penalty():
         "from_cache": True,
     }
     result = decision_writer(state)
-    # score = round(0.5*0.7 + 0.5*0.7, 6) = 0.7
+    # both scores are 0.7, so the blend is 0.7 whatever alpha is
     # make_decision(0.7) → ("ALERT", 0.7)
     # confidence after penalty = round(0.7 * 0.7, 4) = 0.49
     assert result["final_decision"] == "ALERT"

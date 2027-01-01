@@ -1,5 +1,7 @@
 # Don't Trust the Sensors — Regime-Aware Causal Anomaly Triage for Industrial IoT
 
+[![CI](https://github.com/jan-code26/iot-anomaly-triage-master/actions/workflows/ci.yml/badge.svg)](https://github.com/jan-code26/iot-anomaly-triage-master/actions/workflows/ci.yml)
+
 **INFO 7390 · Northeastern University · Jahnavi Patel**
 
 An agentic anomaly triage system for turbofan engine sensor streams. The system detects anomalies using a causal scoring model conditioned on operating regime, validates readings against a physics-based sensor coupling test, and generates operator-readable explanations via a 7-node LangGraph agent.
@@ -188,9 +190,12 @@ python scripts/simulate_stream.py --engines 1,2,3 --delay 0
 # Unit tests — no database required
 pytest tests/test_anomaly.py tests/test_causal_scorer.py -v
 
-# All tests (requires DATABASE_URL in .env)
+# All tests (requires DATABASE_URL in .env, and the tables from create_schema.py)
+python scripts/create_schema.py
 pytest tests/ -v
 ```
+
+GitHub Actions runs all the tests on every pull request, against a PostgreSQL service container.
 
 ---
 

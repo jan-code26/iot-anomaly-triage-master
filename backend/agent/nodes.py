@@ -49,7 +49,7 @@ def _load_blend_alpha(is_multi_cluster: bool) -> float:
     Load the learned blend weight α from regime_coefficients.json.
 
     α controls:  final_score = α × causal_score + (1-α) × z_score
-    - FD001 (single condition): α = 0.70 — causal weighted higher, z-score retained
+    - FD001 (single condition): α = 0.60 — causal weighted higher, z-score retained
     - FD002 (multi condition):  α = 1.00 — pure causal; z-score is harmful here
     Falls back to 0.5 if the JSON is missing or malformed.
     """
@@ -508,7 +508,7 @@ def decision_writer(state: dict) -> dict:
 
     final_score = α × causal_score_refined + (1-α) × z_score
     where α is loaded from regime_coefficients.json:
-        FD001 (single condition): α = 0.70
+        FD001 (single condition): α = 0.60
         FD002 (multi  condition): α = 1.00 (pure causal; z-score is harmful)
 
     If cache_penalty < 1.0 (operator marked ≥ 2 prior readings FALSE_POSITIVE),

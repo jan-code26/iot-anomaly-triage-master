@@ -79,6 +79,7 @@ class IngestOut(BaseModel):
     confidence: float
     alert_event_id: Optional[str] = None
     llm_explanation: Optional[str] = None
+    stale_sensors: list[str] = []
     warnings: list[str] = []
     imputation_density: float
     created_at: datetime
