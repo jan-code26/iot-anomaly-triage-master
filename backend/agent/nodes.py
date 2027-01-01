@@ -527,9 +527,8 @@ def decision_writer(state: dict) -> dict:
     alpha = _load_blend_alpha(is_multi_cluster=_regime_svc.is_multi_cluster)
     final_score = round(alpha * causal_score_refined + (1 - alpha) * z_score, 6)
     # Use per-regime calibrated threshold when available (falls back to 0.3)
-    cluster_label = state.get("cluster_label", "cluster_0")
-    threshold = _regime_svc.get_alert_threshold(cluster_label)
-    final_decision, final_confidence = make_decision(final_score, threshold=threshold)
+    alert_threshold = _regime_svc.get_alert_threshold(state.get("regime", "cluster_0"))
+    final_decision, final_confidence = make_decision(final_score, alert_threshold=alert_threshold)
 
     if cache_penalty < 1.0:
         final_confidence = round(final_confidence * cache_penalty, 4)

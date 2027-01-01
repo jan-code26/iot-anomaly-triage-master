@@ -69,7 +69,7 @@ def compute_anomaly_score(reading: dict) -> float:
     return min(top3_mean / 5.0, 1.0)
 
 
-def make_decision(score: float, threshold: float = 0.2) -> tuple[str, float]:
+def make_decision(score: float, alert_threshold: float = 0.3) -> tuple[str, float]:
     """
     Convert a numeric anomaly score to a human-readable decision + confidence.
 
@@ -79,11 +79,11 @@ def make_decision(score: float, threshold: float = 0.2) -> tuple[str, float]:
         ALERT     score ≥ 0.30   — F1=0.86, precision=0.92, recall=0.80 on FD001
 
     Args:
-        score:     Anomaly score in [0, 1].
-        threshold: UNCERTAIN onset (default 0.20). ALERT fires at threshold+0.10.
+        score:           Anomaly score in [0, 1].
+        alert_threshold: Where ALERT starts (default 0.30). UNCERTAIN starts 0.10 below it.
     """
-    alert_threshold = threshold + 0.10  # default: 0.20 + 0.10 = 0.30
-    if score < threshold:
+    uncertain_threshold = round(alert_threshold - 0.10, 6)  # default: 0.20
+    if score < uncertain_threshold:
         return ("NORMAL", round(1.0 - score, 4))
     if score < alert_threshold:
         return ("UNCERTAIN", 0.5)
