@@ -6,6 +6,10 @@
 
 An agentic anomaly triage system for turbofan engine sensor streams. The system detects anomalies using a causal scoring model conditioned on operating regime, validates readings against a physics-based sensor coupling test, and generates operator-readable explanations via a 7-node LangGraph agent.
 
+![Alerts page: engine 100 is flagged with about 20 cycles left, and its risk score is halved because two linked sensors disagree, which points to a possible sensor fault](docs/images/alerts-dashboard.png)
+
+*The Alerts page on the FD001 dataset. The sensor integrity check cuts the risk score when readings are physically inconsistent.*
+
 Evaluated on the [NASA CMAPSS benchmark](https://www.nasa.gov/intelligent-systems-division) across all four sub-datasets (FD001–FD004).
 
 ---
