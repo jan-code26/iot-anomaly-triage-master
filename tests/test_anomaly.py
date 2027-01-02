@@ -79,7 +79,13 @@ def test_make_decision_boundaries():
     assert make_decision(0.19)[0] == "NORMAL"
     assert make_decision(0.20)[0] == "UNCERTAIN"
     assert make_decision(0.29)[0] == "UNCERTAIN"
-    assert make_decision(0.31)[0] == "ALERT"
+    assert make_decision(0.30)[0] == "ALERT"
+
+
+def test_make_decision_custom_alert_threshold():
+    assert make_decision(0.39, alert_threshold=0.5)[0] == "NORMAL"
+    assert make_decision(0.45, alert_threshold=0.5)[0] == "UNCERTAIN"
+    assert make_decision(0.50, alert_threshold=0.5)[0] == "ALERT"
 
 
 def test_make_decision_alert():

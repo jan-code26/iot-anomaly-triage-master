@@ -180,6 +180,20 @@ def test_blend_alpha_depends_on_the_number_of_regimes():
     assert nodes._load_blend_alpha(is_multi_cluster=True) == 1.0
 
 
+def test_decision_writer_alerts_at_the_same_score_as_ingest():
+    """A score of 0.35 is an ALERT before the agent runs, so it stays one afterwards."""
+    state = {**BASE_STATE, "z_score": 0.35, "causal_score_refined": 0.35}
+    assert decision_writer(state)["final_decision"] == "ALERT"
+
+
+def test_decision_writer_uses_the_threshold_of_the_current_regime(monkeypatch):
+    thresholds = {"cluster_0": 0.3, "cluster_4": 0.9}
+    monkeypatch.setattr(regime_service, "get_alert_threshold", thresholds.get)
+    state = {**BASE_STATE, "z_score": 0.5, "causal_score_refined": 0.5}
+    assert decision_writer({**state, "regime": "cluster_0"})["final_decision"] == "ALERT"
+    assert decision_writer({**state, "regime": "cluster_4"})["final_decision"] == "NORMAL"
+
+
 def test_decision_writer_cache_penalty():
     """cache_penalty=0.7 reduces final_confidence by 30%."""
     state = {
