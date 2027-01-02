@@ -1,7 +1,7 @@
 """
 SQLAlchemy Core table definitions for the IoT Anomaly Triage system.
 
-All 8 tables are defined here in dependency order (parents before children).
+All 9 tables are defined here in dependency order (parents before children).
 Run scripts/create_schema.py to apply these to your Neon Postgres database.
 """
 from sqlalchemy import (
@@ -213,4 +213,27 @@ lead_time_measurements = Table(
     Column("lead_time_cycles", Integer, nullable=False),
     # method used to determine failure onset, e.g. "rul_threshold_30"
     Column("method", Text, nullable=False),
+)
+
+# ---------------------------------------------------------------------------
+# 9. triage_records — work items opened by the Kafka consumer, one per alert
+#    FK → alert_events
+# ---------------------------------------------------------------------------
+triage_records = Table(
+    "triage_records",
+    metadata,
+    Column("id", UUID, primary_key=True, server_default=text("gen_random_uuid()")),
+    # unique, so a message that arrives twice can't open a second record
+    Column("alert_event_id", UUID, nullable=False, unique=True),
+    Column("engine_id", Integer, nullable=False),
+    Column("cycle", Integer, nullable=False),
+    Column("anomaly_score", Float, nullable=False),
+    # "HIGH" | "MEDIUM"
+    Column("priority", Text, nullable=False),
+    Column(
+        "created_at",
+        TIMESTAMP(timezone=True),
+        nullable=False,
+        server_default=text("now()"),
+    ),
 )

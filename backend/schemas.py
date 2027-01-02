@@ -113,6 +113,17 @@ class AlertEventOut(BaseModel):
     cycle: Optional[int] = None
 
 
+class TriageRecordOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: UUID
+    alert_event_id: UUID
+    engine_id: int
+    cycle: int
+    anomaly_score: float
+    priority: str
+    created_at: datetime
+
+
 class PipelineNodeOut(BaseModel):
     node_name: str
     output_state: dict[str, Any] = {}

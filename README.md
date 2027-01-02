@@ -62,7 +62,7 @@ Sensor stream (POST /ingest)
   └─────────────────────────────────────────────┘
         │
         ▼
-  PostgreSQL (Neon) — 8 tables
+  PostgreSQL (Neon) — 9 tables ◄── triage consumer ◄── Kafka topic ◄── confirmed alerts
   React + Vite dashboard
 ```
 
@@ -87,6 +87,7 @@ op_setting_3 (TRA)      → sensor_3   (fan inlet temperature)
 | Causal reasoning | DoWhy 0.11 (DAG validation), scikit-learn (inference) |
 | LLM | Groq / Llama-3.3-70B or Gemini 2.0 Flash |
 | Database | PostgreSQL on Neon (serverless) |
+| Event streaming | Apache Kafka (optional), confluent-kafka |
 | Frontend | React 19, Vite, TypeScript, Recharts |
 | Deployment | Render (backend + frontend bundled) |
 | Data | NASA CMAPSS turbofan benchmark (FD001–FD004) |
@@ -167,6 +168,7 @@ python scripts/simulate_stream.py --engines 1,2,3 --delay 0
 | `GEMINI_API_KEY` | If `gemini` | From Google AI Studio |
 | `GROQ_MODEL` | No | Default: `llama-3.3-70b-versatile` |
 | `GEMINI_MODEL` | No | Default: `gemini-2.0-flash` |
+| `KAFKA_BOOTSTRAP_SERVERS` | No | Kafka address, such as `localhost:9092`. Alerts aren't published while this is empty |
 
 ---
 
@@ -181,10 +183,53 @@ python scripts/simulate_stream.py --engines 1,2,3 --delay 0
 | GET | `/cmapss/{dataset}/alerts` | Alert events for a dataset |
 | GET | `/cmapss/{dataset}/chat` | LLM assistant for fleet-level questions |
 | GET | `/alerts/recent` | Most recent alert events |
+| GET | `/triage/recent` | Triage records opened by the Kafka consumer |
 | GET | `/alerts/{id}/explanation` | LLM explanation + reasoning trace |
 | POST | `/feedback` | Submit operator label (TRUE_POSITIVE / FALSE_POSITIVE / UNCERTAIN) |
 | GET | `/admin/retraining-status` | Override count + retraining recommendation |
 | GET | `/psi/status` | PSI drift score per sensor |
+
+---
+
+## Event-Driven Triage with Kafka
+
+When the agent confirms an alert, the API publishes an event to Kafka. A separate consumer reads the events and opens one triage record for each alert, so slow or failed triage work never holds up incoming sensor readings.
+
+```
+POST /ingest ──► topic: anomaly-alerts ──► triage consumer ──► triage_records table
+                                                  │
+                                                  └──► topic: anomaly-alerts.dead-letter
+                                                       (messages that can't be read)
+```
+
+**Run it with Docker Compose:**
+
+```bash
+docker compose up -d --wait      # Kafka and PostgreSQL
+export KAFKA_BOOTSTRAP_SERVERS=localhost:9092
+export DATABASE_URL=postgresql://postgres:postgres@localhost:5432/iot
+python scripts/create_schema.py
+
+python -m backend.triage_consumer    # in one terminal
+uvicorn backend.main:app             # in another, with the same two variables
+# in a third; the delay keeps it under the limit of 10 requests a second
+python scripts/simulate_stream.py --rows 200 --fault-injection --delay 0.12
+```
+
+Then open `http://localhost:8000/triage/recent`.
+
+![Terminal output: the triage consumer group has no lag on any partition, and the newest triage records are in PostgreSQL](docs/images/kafka-triage.png)
+
+**Design:**
+
+- **Ordering:** the engine id is the message key, so the alerts of one engine stay in order.
+- **At-least-once delivery, no duplicates:** the consumer commits its offset only after the record is saved. If a message arrives twice, the unique `alert_event_id` keeps it from opening a second record.
+- **Dead letter topic:** a message that can't be read is set aside, so it doesn't block the ones behind it.
+- **Kafka is optional:** if it's down, `/ingest` still answers and retries in the background for 30 seconds.
+
+**Limit:** an event is lost if Kafka is down for longer than that, or if the API crashes before sending it. The alert is still in `alert_events`. A transactional outbox would close this gap.
+
+The code is in `backend/events.py` and `backend/triage_consumer.py`, and the tests are in `tests/test_kafka_events.py`.
 
 ---
 
@@ -199,7 +244,7 @@ python scripts/create_schema.py
 pytest tests/ -v
 ```
 
-GitHub Actions runs all the tests on every pull request, against a PostgreSQL service container.
+The tests that need a Kafka broker are skipped unless `KAFKA_BOOTSTRAP_SERVERS` is set. GitHub Actions runs all the tests on every pull request, against PostgreSQL and Kafka service containers.
 
 ---
 
@@ -210,6 +255,8 @@ iot-anomaly-triage-master/
 ├── backend/
 │   ├── main.py                  # FastAPI app + all endpoints
 │   ├── anomaly.py               # Z-score scorer
+│   ├── events.py                # Publishes alerts to Kafka
+│   ├── triage_consumer.py       # Opens triage records from Kafka events
 │   ├── cmapss_api.py            # CMAPSS evaluation endpoints + G-stat computation
 │   ├── agent/
 │   │   ├── graph.py             # LangGraph pipeline
@@ -235,6 +282,7 @@ iot-anomaly-triage-master/
 │   └── fd004_regime_eval.py     # FD004 multi-condition evaluation
 ├── data/processed/              # Ablation CSVs + regime_coefficients.json
 ├── tests/                       # pytest unit + integration tests
+├── docker-compose.yml           # Kafka and PostgreSQL for local development
 ├── render.yaml                  # Render deployment config
 └── requirements.txt
 ```
