@@ -417,7 +417,7 @@ def submit_feedback(body: FeedbackRequest):
 
             # Count accumulated operator overrides; recommend retraining at multiples of 50
             override_count = conn.execute(
-                select(sa_func.count()).select_from(human_feedback).where(
+                select(func.count()).select_from(human_feedback).where(
                     human_feedback.c.label.in_(["TRUE_POSITIVE", "FALSE_POSITIVE"])
                 )
             ).scalar_one()
@@ -448,7 +448,7 @@ def retraining_status():
     try:
         with engine.begin() as conn:
             count = conn.execute(
-                select(sa_func.count()).select_from(human_feedback).where(
+                select(func.count()).select_from(human_feedback).where(
                     human_feedback.c.label.in_(["TRUE_POSITIVE", "FALSE_POSITIVE"])
                 )
             ).scalar_one()
