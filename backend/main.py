@@ -1,8 +1,9 @@
 import json
 import threading
+from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -12,14 +13,15 @@ from slowapi.errors import RateLimitExceeded
 from slowapi.util import get_remote_address
 from sqlalchemy import func, insert, select, update
 
+from backend import events
 from backend.anomaly import compute_anomaly_score, make_decision
 from backend.database import engine
 from backend.logging_config import get_logger, setup_logging
-from backend.models import alert_events, human_feedback, maintenance_events, reasoning_traces, telemetry_windows
+from backend.models import alert_events, human_feedback, maintenance_events, reasoning_traces, telemetry_windows, triage_records
 from backend.schemas import (
     AlertEventOut, DemoEngineOut, EngineSummaryOut, FeedbackOut,
     FeedbackRequest, IngestOut, PipelineNodeOut,
-    TelemetryReading, TelemetryWindowOut,
+    TelemetryReading, TelemetryWindowOut, TriageRecordOut,
 )
 from backend.services.causal_scorer import compute_causal_score, save_dowhy_result
 from backend.services.gtest_monitor import G_THRESHOLD, gtest_monitor
@@ -56,9 +58,17 @@ threading.Thread(target=_warm_dataset_cache, daemon=True).start()
 
 limiter = Limiter(key_func=get_remote_address)
 
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    yield
+    events.flush()
+
+
 app = FastAPI(
     title="Don't Trust the Sensors — IoT Anomaly Triage",
-    version="0.1.0"
+    version="0.1.0",
+    lifespan=lifespan,
 )
 
 app.state.limiter = limiter
@@ -241,6 +251,7 @@ def ingest(request: Request, reading: TelemetryReading):
     # LLM latency (0.5-2s) must not hold the connection open.
     # Agent is non-fatal: if anything raises, we fall back to pre-agent decision.
     llm_explanation = None
+    final = (decision, combined_score, confidence)  # what alert_events holds
     if combined_score >= 0.3:
         try:
             from backend.agent.graph import run_triage_agent
@@ -258,6 +269,11 @@ def ingest(request: Request, reading: TelemetryReading):
                 "agent_warnings": [],
             })
             llm_explanation = agent_result.get("llm_explanation")
+            final = (
+                agent_result["final_decision"],
+                agent_result["final_score"],
+                agent_result["final_confidence"],
+            )
             agent_warnings = agent_result.get("agent_warnings", [])
             for w in agent_warnings:
                 warnings.append(w)
@@ -277,6 +293,16 @@ def ingest(request: Request, reading: TelemetryReading):
                 "cycle": reading.cycle,
                 "error": str(exc)[:120],
             })
+
+    final_decision, final_score, final_confidence = final
+    if final_decision == "ALERT":
+        events.publish_alert(events.AlertEvent(
+            alert_event_id=alert_event_id,
+            engine_id=reading.engine_id,
+            cycle=reading.cycle,
+            anomaly_score=final_score,
+            confidence=final_confidence,
+        ))
 
     return IngestOut(
         id=row["id"],
@@ -491,6 +517,16 @@ def get_recent_alerts(limit: int = 50, engine_id: int | None = None):
         raise HTTPException(status_code=500, detail=str(exc))
 
     return [AlertEventOut(**dict(row)) for row in rows]
+
+
+@app.get("/triage/recent", response_model=list[TriageRecordOut])
+def get_recent_triage_records(limit: int = Query(default=50, ge=1, le=200)):
+    """Return the triage records opened by the Kafka consumer, newest first."""
+    with engine.connect() as conn:
+        rows = conn.execute(
+            select(triage_records).order_by(triage_records.c.created_at.desc()).limit(limit)
+        ).mappings().all()
+    return [TriageRecordOut(**row) for row in rows]
 
 
 @app.get("/alerts/{alert_id}/trace", response_model=list[PipelineNodeOut])
